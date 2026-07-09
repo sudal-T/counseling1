@@ -308,7 +308,7 @@
     <section class="view" id="v-date">
       <div class="step-head"><span class="step-kicker">STEP 1</span></div>
       <h2>언제 만날까요?</h2>
-      <p class="hint">7월 8일부터 21일까지, 평일 중에서 골라주세요. (15일 제외)</p>
+      <p class="hint">7월 8일부터 21일까지, 평일 중에서 골라주세요. (15일·21일 제외)</p>
       <div class="cal-title" id="calTitle">2026년 7월</div>
       <div class="cal-grid" id="calGrid"></div>
       <div class="cal-legend">
@@ -437,7 +437,7 @@
    구글 Apps Script 웹앱을 배포한 뒤, 아래 따옴표 안에 그 주소(…/exec)를 붙여넣으세요.
    비워두면 이 미리보기 안에서만 임시로 작동합니다(실제 공유 저장 X).
    ============================================================ */
-const API_URL = "https://script.google.com/macros/s/AKfycby-W4NPEQC5MBCMDM9EO00g1FmKBBEDatgXvuIGkY8jMboWWB74KVc0RHPoREnH_SmpJg/exec"; // 예) "https://script.google.com/macros/s/AKfy.../exec"; // 예) "https://script.google.com/macros/s/AKfy.../exec"
+const API_URL = "https://script.google.com/macros/s/AKfycby-W4NPEQC5MBCMDM9EO00g1FmKBBEDatgXvuIGkY8jMboWWB74KVc0RHPoREnH_SmpJg/exec"; // 예) "https://script.google.com/macros/s/AKfy.../exec"
 const TEACHER_PW = "1234"; // ← 미리보기용. 실제 비밀번호는 Apps Script 코드에서 정합니다.
 
 /* ---------- API layer ---------- */
@@ -496,6 +496,7 @@ const SLOT_META = {
   after1: { group:'방과후', time:'15:10 – 15:40' },
   after2: { group:'방과후', time:'16:00 – 16:40' },
 };
+function metaOf(id){ return SLOT_META[id] || { group:'시간', time:id||'' }; } // 알 수 없는 슬롯이 와도 화면이 깨지지 않게
 function slotsForDow(dow){
   const base=['morning','lunch'];
   if(dow===1||dow===5) return [...base,'after1','after2']; // 월·금
@@ -511,12 +512,14 @@ const topicName = id => (TOPICS.find(t=>t.id===id)||{}).name || id;
 
 /* July 2026 window: 8–21, weekdays only */
 const YEAR=2026, MONTH=7; // human month
-function inWindow(day){ // in the 8–21 weekday window (before teacher closures)
+const EXCLUDED = new Set(['2026-07-15','2026-07-21']); // 처음부터 예약 불가(하드 제외)
+function isSchoolDay(day){ // 8–21 사이의 평일
   if(day<8||day>21) return false;
   const dow=new Date(YEAR,MONTH-1,day).getDay();
   return dow!==0 && dow!==6;
 }
-function isBookable(day){ return inWindow(day) && !CLOSED.has(dateStr(day)); }
+function isExcluded(day){ return EXCLUDED.has(dateStr(day)); }
+function isBookable(day){ return isSchoolDay(day) && !isExcluded(day) && !CLOSED.has(dateStr(day)); }
 function dateStr(day){ return `2026-07-${String(day).padStart(2,'0')}`; }
 function prettyDate(day){
   const dow=new Date(YEAR,MONTH-1,day).getDay();
@@ -547,9 +550,10 @@ function buildCalendar(){
       const pick=()=>selectDay(day,cell);
       cell.addEventListener('click',pick);
       cell.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick();}});
-    } else if(inWindow(day)){
+    } else if(isSchoolDay(day)){
+      // 평일이지만 예약 불가: 하드 제외(15·21일) 또는 선생님이 마감한 날
       cell.className='cal-cell closed';
-      cell.setAttribute('aria-label',prettyDate(day)+' 마감');
+      cell.setAttribute('aria-label',prettyDate(day)+(isExcluded(day)?' 예약 불가':' 마감'));
     } else {
       cell.className='cal-cell off';
     }
@@ -583,7 +587,7 @@ async function renderTime(){
   // group by category preserving order
   const groups=[];
   ids.forEach(id=>{
-    const g=SLOT_META[id].group;
+    const g=metaOf(id).group;
     let bucket=groups.find(x=>x.name===g);
     if(!bucket){bucket={name:g,items:[]};groups.push(bucket);}
     bucket.items.push(id);
@@ -599,7 +603,7 @@ async function renderTime(){
       btn.className='slot'+(taken?' booked':'')+(state.slot===id?' sel':'');
       btn.innerHTML=`
         <span>
-          <span class="s-time">${SLOT_META[id].time}</span>
+          <span class="s-time">${metaOf(id).time}</span>
         </span>
         ${taken
           ? '<span class="booked-tag">예약됨</span>'
@@ -607,8 +611,8 @@ async function renderTime(){
       if(!taken){
         btn.addEventListener('click',()=>{
           state.slot=id;
-          renderTime();
           document.getElementById('timeNext').disabled=false;
+          renderTime();
         });
       }
       wrap.appendChild(btn);
@@ -622,7 +626,7 @@ async function renderTime(){
 function renderTopics(){
   document.getElementById('topicContext').innerHTML =
     `<span class="chip"><span class="dot"></span>${prettyDate(state.day)}</span>`+
-    `<span class="chip"><span class="dot"></span>${SLOT_META[state.slot].group} ${SLOT_META[state.slot].time}</span>`;
+    `<span class="chip"><span class="dot"></span>${metaOf(state.slot).group} ${metaOf(state.slot).time}</span>`;
   const list=document.getElementById('topicList');
   list.innerHTML='';
   TOPICS.forEach(tp=>{
@@ -658,7 +662,7 @@ function topicSummaryHTML(){
 function renderInfo(){
   document.getElementById('infoSummary').innerHTML=`
     <div class="row"><span class="k">날짜</span><span class="v">${prettyDate(state.day)}</span></div>
-    <div class="row"><span class="k">시간</span><span class="v">${SLOT_META[state.slot].group} · ${SLOT_META[state.slot].time}</span></div>
+    <div class="row"><span class="k">시간</span><span class="v">${metaOf(state.slot).group} · ${metaOf(state.slot).time}</span></div>
     <div class="row"><span class="k">주제</span>${topicSummaryHTML()}</div>`;
   document.getElementById('infoErr').classList.remove('show');
 }
@@ -722,7 +726,7 @@ async function submitBooking(){
   document.getElementById('doneName').textContent=`${name} 학생, 잘 부탁해요!`;
   document.getElementById('doneSummary').innerHTML=`
     <div class="row"><span class="k">날짜</span><span class="v">${prettyDate(state.day)}</span></div>
-    <div class="row"><span class="k">시간</span><span class="v">${SLOT_META[state.slot].group} · ${SLOT_META[state.slot].time}</span></div>
+    <div class="row"><span class="k">시간</span><span class="v">${metaOf(state.slot).group} · ${metaOf(state.slot).time}</span></div>
     <div class="row"><span class="k">주제</span>${topicSummaryHTML()}</div>
     <div class="row"><span class="k">학번</span><span class="v">${sid}</span></div>`;
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
@@ -788,10 +792,10 @@ function renderDashFrom(r){
   /* --- date on/off management panel --- */
   let html=`<div class="manage">
     <div class="manage-h">예약 받는 날짜 관리</div>
-    <p class="manage-sub">끄면 학생 달력에서 그 날짜가 '마감'으로 표시되고 예약할 수 없어요.</p>
+    <p class="manage-sub">끄면 학생 달력에서 그 날짜가 '마감'으로 표시되고 예약할 수 없어요. (7/15·7/21은 항상 예약 불가)</p>
     <div class="manage-msg" id="manageMsg"></div>`;
   for(let d=8;d<=21;d++){
-    if(!inWindow(d)) continue;
+    if(!isSchoolDay(d) || isExcluded(d)) continue;   // 주말·기간 외 및 하드 제외(15·21)는 관리 목록에서 제외
     const closed=CLOSED.has(dateStr(d));
     const cnt=countByDay[d]||0;
     html+=`<div class="manage-row">
@@ -809,7 +813,7 @@ function renderDashFrom(r){
     html+='<div class="empty">아직 예약한 학생이 없어요.<br>학생들에게 이 페이지를 공유해 주세요.</div>';
   } else {
     const slotOrder={morning:0,lunch:1,after1:2,after2:3};
-    records.sort((a,b)=> a.day-b.day || slotOrder[a.slot]-slotOrder[b.slot]);
+    records.sort((a,b)=> a.day-b.day || (slotOrder[a.slot]??9)-(slotOrder[b.slot]??9));
     const byDay={};
     records.forEach(b=>{ (byDay[b.day]=byDay[b.day]||[]).push(b); });
     html+=`<div class="dash-section-h">예약 명단 · 총 ${records.length}건</div>`;
@@ -819,7 +823,7 @@ function renderDashFrom(r){
         const topics=(b.topics||[]).map((id,i)=>`<span class="tp">${i+1}. ${topicName(id)}</span>`).join('');
         html+=`
           <div class="dash-row">
-            <div class="dash-time">${SLOT_META[b.slot].group}<small>${SLOT_META[b.slot].time}</small></div>
+            <div class="dash-time">${metaOf(b.slot).group}<small>${metaOf(b.slot).time}</small></div>
             <div class="dash-info">
               <span class="dash-name">${escapeHtml(b.name)}</span> <span class="dash-sid">${escapeHtml(b.studentId)}</span>
               <div class="dash-topics">${topics||'<span class="dash-sid">주제 미선택</span>'}</div>
@@ -893,7 +897,7 @@ async function findBooking(){
   box.innerHTML=`
     <div class="found-card">
       <div class="fc-row"><span class="k">날짜</span><b>${prettyDate(found.day)}</b></div>
-      <div class="fc-row"><span class="k">시간</span><b>${SLOT_META[found.slot].group} · ${SLOT_META[found.slot].time}</b></div>
+      <div class="fc-row"><span class="k">시간</span><b>${metaOf(found.slot).group} · ${metaOf(found.slot).time}</b></div>
       <div class="fc-row"><span class="k">주제</span><b style="text-align:right;max-width:60%">${topics}</b></div>
     </div>
     <button class="btn danger" onclick="doCancel()">이 예약 취소하기</button>
@@ -909,7 +913,7 @@ async function doCancel(){
   }
   cancelTarget=null;
   document.getElementById('cancelResult').innerHTML='<div class="msg ok show">예약이 취소됐어요. 필요하면 언제든 다시 예약할 수 있어요.</div>';
-  if(state.step===2 && dateStr(state.day)===t.date) renderTime();
+  if(state.step===2 && state.day!==null && dateStr(state.day)===t.date) renderTime();
 }
 
 /* ---------- overlay helpers ---------- */
