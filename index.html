@@ -125,6 +125,10 @@
   .manage{background:var(--primary-tint);border:1px solid var(--primary-soft);border-radius:var(--r-sm);padding:16px 18px;margin:6px 0 18px}
   .manage-h{font-family:var(--serif);font-weight:700;font-size:15px;color:var(--primary-deep);margin-bottom:2px}
   .manage-sub{font-size:12px;color:var(--ink-soft);margin-bottom:12px}
+  .manage-msg{display:none;font-size:12px;font-weight:600;border-radius:8px;padding:8px 11px;margin-bottom:12px}
+  .manage-msg.show{display:block}
+  .manage-msg{background:var(--primary-soft);color:var(--primary-deep)}
+  .manage-msg.err{background:var(--danger-soft);color:var(--danger)}
   .manage-row{display:flex;align-items:center;justify-content:space-between;padding:9px 0;border-top:1px dashed var(--primary-soft)}
   .manage-row:first-of-type{border-top:none}
   .manage-day{font-size:13.5px;font-weight:600}
@@ -433,7 +437,7 @@
    구글 Apps Script 웹앱을 배포한 뒤, 아래 따옴표 안에 그 주소(…/exec)를 붙여넣으세요.
    비워두면 이 미리보기 안에서만 임시로 작동합니다(실제 공유 저장 X).
    ============================================================ */
-const API_URL = "https://script.google.com/macros/s/AKfycby-W4NPEQC5MBCMDM9EO00g1FmKBBEDatgXvuIGkY8jMboWWB74KVc0RHPoREnH_SmpJg/exec"; // 예) "https://script.google.com/macros/s/AKfy.../exec"
+const API_URL = "https://script.google.com/macros/s/AKfycby-W4NPEQC5MBCMDM9EO00g1FmKBBEDatgXvuIGkY8jMboWWB74KVc0RHPoREnH_SmpJg/exec"; // 예) "https://script.google.com/macros/s/AKfy.../exec"; // 예) "https://script.google.com/macros/s/AKfy.../exec"
 const TEACHER_PW = "1234"; // ← 미리보기용. 실제 비밀번호는 Apps Script 코드에서 정합니다.
 
 /* ---------- API layer ---------- */
@@ -784,7 +788,8 @@ function renderDashFrom(r){
   /* --- date on/off management panel --- */
   let html=`<div class="manage">
     <div class="manage-h">예약 받는 날짜 관리</div>
-    <p class="manage-sub">끄면 학생 달력에서 그 날짜가 '마감'으로 표시되고 예약할 수 없어요.</p>`;
+    <p class="manage-sub">끄면 학생 달력에서 그 날짜가 '마감'으로 표시되고 예약할 수 없어요.</p>
+    <div class="manage-msg" id="manageMsg"></div>`;
   for(let d=8;d<=21;d++){
     if(!inWindow(d)) continue;
     const closed=CLOSED.has(dateStr(d));
@@ -828,9 +833,19 @@ function renderDashFrom(r){
   dash.innerHTML=html;
 }
 async function toggleDay(ds){
+  const msg=document.getElementById('manageMsg');
+  if(msg){ msg.className='manage-msg show'; msg.textContent='저장 중…'; }
   const open = CLOSED.has(ds);            // 현재 마감이면 → 열기
   const r=await api('toggle',{key:teacherKey, date:ds, open});
-  if(!r || !r.ok){ return; }
+  if(!r || !r.ok){
+    if(msg){
+      msg.className='manage-msg show err';
+      msg.textContent = (r && r.reason==='auth') ? '인증이 풀렸어요. 창을 닫고 비밀번호로 다시 들어와 주세요.'
+                       : (r && r.reason==='network') ? '서버에 연결하지 못했어요. 인터넷을 확인해 주세요.'
+                       : '저장에 실패했어요. Apps Script 배포 상태를 확인해 주세요.';
+    }
+    return;
+  }
   CLOSED = new Set(r.closed || (open ? [...CLOSED].filter(x=>x!==ds) : [...CLOSED, ds]));
   buildCalendar();                        // reflect on the student calendar
   if(state.day!==null && !isBookable(state.day)){
